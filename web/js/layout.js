@@ -190,21 +190,26 @@ export function buildNodes(hexes, lat) {
         node = { x, z, type: UP_CORNERS.has(a) ? 'up' : 'down', joints: [] };
         byKey.set(key, node);
       }
+      const open = (side) => !hexAt.has(keyOf(h.x + lat.pitch * Math.cos(rad(side)), h.z + lat.pitch * Math.sin(rad(side))));
       // an Edge mates here when the side this upward corner starts has no neighbour (see buildEdges)
-      const side = a + 30;
-      const edge =
-        UP_CORNERS.has(a) && !hexAt.has(keyOf(h.x + lat.pitch * Math.cos(rad(side)), h.z + lat.pitch * Math.sin(rad(side))));
-      node.joints.push({ hexId: h.id, hexFrame: frame, edge });
+      const edge = UP_CORNERS.has(a) && open(a + 30);
+      // this downward corner ends such a side: the hexagon's chains run through it on their way to that Edge's plate
+      const passes = !UP_CORNERS.has(a) && open(a - 30);
+      node.joints.push({ hexId: h.id, hexFrame: frame, edge, passes });
     }
   }
 
-  // The hexagon with an Edge here owns the node; at most one hexagon per node has one. Otherwise the first in
-  // TURN_ORDER does, however many it joins. The owner names the node and turns it so node-1 faces the outer node its
-  // touch sensor is wired to.
+  // The hexagon with an Edge here owns the node; at most one hexagon per node has one. Next comes the hexagon whose
+  // chains run through the node to an Edge at the other end of the side: turned toward that hexagon's outer node, the
+  // board joins the passing chain straight through (SW1 position 1), while the neighbour's chain that ends here stays
+  // on a port of its own. Turned toward the neighbour's outer node instead, the only switch route for the passing
+  // chain goes through the port where the neighbour's chain ends, and the two chains' data would meet. Otherwise the
+  // first in TURN_ORDER owns the node, however many hexagons it joins. The owner names the node and turns it so
+  // node-1 faces the outer node its touch sensor is wired to.
   const hexById = new Map(hexes.map((h) => [h.id, h]));
   const mid = (lat.R * Math.sqrt(3)) / 2;
   for (const node of byKey.values()) {
-    const rank = (j) => (j.edge ? -1 : TURN_ORDER.indexOf(j.hexFrame));
+    const rank = (j) => (j.edge ? -2 : j.passes ? -1 : TURN_ORDER.indexOf(j.hexFrame));
     const lead = node.joints.reduce((a, b) => (rank(b) < rank(a) ? b : a));
     const owner = hexById.get(lead.hexId);
     const hub = rad(HUB_OF_CORNER[lat.cornerOf[lead.hexFrame]]);
@@ -214,6 +219,7 @@ export function buildNodes(hexes, lat) {
     for (const j of node.joints) {
       j.nodeFrame = nearestFrame(lat.nodeAngles, node.rotation, lat.frameOffset[j.hexFrame]);
       delete j.edge;
+      delete j.passes;
     }
   }
 
