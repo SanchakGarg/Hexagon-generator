@@ -112,7 +112,7 @@
       <details class="card" data-section="sheets" data-page-only="3" open>
         <summary><h2>Backboard sheets</h2></summary>
         <div class="card-body">
-          <p class="help">The size of one sheet you buy. The board is cut from as few sheets as will cover it; each sheet's cutout is in the DXF.</p>
+          <p class="help">The size of one sheet you buy. The board is cut from as few sheets as will cover it; each sheet's cutout is in the DXF, and its 3D model in the STEP export.</p>
           <div class="seg presets" role="group" aria-label="Common sheet sizes" id="sheet-presets">
             <button type="button" data-ft="4x5">4 × 5 ft</button>
             <button type="button" data-ft="4x8">4 × 8 ft</button>
@@ -129,8 +129,49 @@
               <span class="suffix" data-unit-label>m</span>
             </div>
           </form>
+          <div class="row joint-head">
+            <span class="label" id="joint-title">Dovetail joints</span>
+            <button type="button" class="switch" id="joint-toggle" role="switch" aria-checked="true" aria-labelledby="joint-title"><span></span></button>
+          </div>
+          <div id="joint-body">
+            <p class="help">Dovetails lock each seam. Their sides lean in by the taper, so the left or lower sheet of a seam drops in from the front and wedges tight once flush; it cannot pass through. Lay the sheets from the top right.</p>
+            <form class="fields" id="joint-form" onsubmit="return false">
+              <label for="joint-depth">Tail depth</label>
+              <div class="field">
+                <input id="joint-depth" type="number" min="0" step="any" value="0.025" inputmode="decimal">
+                <span class="suffix" data-unit-label>m</span>
+              </div>
+              <label for="joint-neck">Neck width</label>
+              <div class="field">
+                <input id="joint-neck" type="number" min="0" step="any" value="0.03" inputmode="decimal">
+                <span class="suffix" data-unit-label>m</span>
+              </div>
+              <label for="joint-tip">Tip width</label>
+              <div class="field">
+                <input id="joint-tip" type="number" min="0" step="any" value="0.045" inputmode="decimal">
+                <span class="suffix" data-unit-label>m</span>
+              </div>
+              <label for="joint-spacing">Spacing</label>
+              <div class="field">
+                <input id="joint-spacing" type="number" min="0" step="any" value="0.3" inputmode="decimal">
+                <span class="suffix" data-unit-label>m</span>
+              </div>
+              <label for="joint-taper">Taper</label>
+              <div class="field">
+                <input id="joint-taper" type="number" min="0" max="30" step="any" value="5" inputmode="decimal">
+                <span class="suffix">°</span>
+              </div>
+              <label for="joint-gap">Fit gap</label>
+              <div class="field">
+                <input id="joint-gap" type="number" min="0" step="any" value="0" inputmode="decimal">
+                <span class="suffix" data-unit-label>m</span>
+              </div>
+            </form>
+            <p class="help" id="joint-help"></p>
+          </div>
           <div class="actions">
             <button type="button" class="btn primary" id="dxf-btn" title="Download every sheet's cutout as a DXF, in millimetres">Export DXF</button>
+            <button type="button" class="btn" id="step-btn" title="Download a 3D STEP model of every sheet, with its tapered dovetails, and of the whole board assembled, in a ZIP">Export 3D (STEP)</button>
           </div>
           <p class="note" id="sheet-note" role="status"></p>
         </div>

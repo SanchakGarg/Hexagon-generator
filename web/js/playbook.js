@@ -988,6 +988,7 @@ export function renderPlaybook(root, ctx) {
         h(
           'ol',
           { class: 'substeps' },
+          ctx.sheetOrder ? h('li', {}, `Join the backboard sheets face up, in this order: ${ctx.sheetOrder.join(', ')}. Drop each new sheet in from the front so its dovetails wedge home flush with the sheets already down.`) : null,
           h('li', {}, 'Screw every node to the backboard where its hexagon puts it, turned so its arrow points the way shown.'),
           h('li', {}, 'Set each General Node’s DIP switches as listed for it.'),
           h('li', {}, 'Plug in every LED channel so its data runs the way its arrow shows.'),

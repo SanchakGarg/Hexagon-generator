@@ -6,7 +6,9 @@ import { workbook, STYLES } from './xlsx.js';
 import { initTheme, initSections, loadSaves, storeSaves } from './prefs.js';
 import { renderPlaybook, showGuidePage, GUIDE_PAGES } from './playbook.js';
 import { buildBom, isUrl, vendorName } from './parts.js';
-import { planSheets, sheetsDxf } from './sheets.js';
+import { planSheets, sheetsDxf, leanOf } from './sheets.js';
+import { stepFile } from './step.js';
+import { zipSync, strToU8 } from '../vendor/three/addons/libs/fflate.module.js';
 
 const UNITS = { mm: 0.001, m: 1, in: 0.0254 };
 const DECIMALS = { mm: 0, m: 3, in: 1 };
@@ -43,6 +45,12 @@ const thicknessIn = $('board-thickness');
 const raiseIn = $('board-raise');
 const sheetWIn = $('sheet-w');
 const sheetHIn = $('sheet-h');
+// the dovetails that join the sheets: lengths in the design's unit, the taper in degrees
+const jointToggle = $('joint-toggle');
+const jointIns = { depth: $('joint-depth'), neck: $('joint-neck'), tip: $('joint-tip'), spacing: $('joint-spacing'), taper: $('joint-taper'), gap: $('joint-gap') };
+const JOINT_LENGTHS = ['depth', 'neck', 'tip', 'spacing', 'gap'];
+// a design saved before the sheets had dovetails gets these, in metres
+const JOINT_DEFAULTS = { depth: 0.025, neck: 0.03, tip: 0.045, spacing: 0.3, taper: 5, gap: 0 };
 const unitButtons = [...document.querySelectorAll('#units [data-unit]')];
 const viewport = $('viewport');
 const svg = $('stage-svg');
@@ -65,6 +73,7 @@ let lastLayout = null;
 let view = '2d';
 let viewer = null;
 let boardOn = true;
+let jointOn = true;
 let dimsOn = true;
 let page = 1;
 
@@ -132,11 +141,13 @@ function sheetSize({ sheetW, sheetH }) {
   const whole = (m) => Math.abs(ft(m) - Math.round(ft(m))) < 0.01;
   return whole(sheetW) && whole(sheetH) ? `${Math.round(ft(sheetW))} × ${Math.round(ft(sheetH))} ft` : `${formatLength(sheetW)} × ${formatLength(sheetH)}`;
 }
-function renderSheets(rim, sheetW, sheetH) {
+function renderSheets(rim, sheetW, sheetH, jointError) {
   const note = $('sheet-note');
   const sum = $('sheet-sum');
   const dxf = $('dxf-btn');
+  const step = $('step-btn');
   const plan = lastPlan;
+  step.disabled = !plan;
   for (const b of document.querySelectorAll('#sheet-presets [data-ft]')) {
     const [w, h] = b.dataset.ft.split('x').map((v) => +v * FT);
     const on = Math.abs(w - sheetW) < 1e-3 && Math.abs(h - sheetH) < 1e-3;
@@ -153,13 +164,18 @@ function renderSheets(rim, sheetW, sheetH) {
     sum.replaceChildren();
     return;
   }
+  if (jointError) {
+    note.textContent = jointError;
+    sum.replaceChildren();
+    return;
+  }
   note.textContent = '';
   if (!plan) return sum.replaceChildren();
   const span = (k) => Math.max(...rim.map((p) => p[k])) - Math.min(...rim.map((p) => p[k]));
   const used = plan.boardArea / (plan.count * sheetW * sheetH);
-  const row = (label, value, big) => {
+  const row = (label, value, big, warn) => {
     const p = document.createElement('p');
-    p.className = `line${big ? ' big' : ''}`;
+    p.className = `line${big ? ' big' : ''}${warn ? ' warn' : ''}`;
     const a = document.createElement('span');
     a.textContent = label;
     const b = document.createElement('b');
@@ -173,8 +189,41 @@ function renderSheets(rim, sheetW, sheetH) {
     row('Board', `${formatLength(span('x'))} × ${formatLength(span('z'))}`),
     row('Laid out', `${plan.cols} × ${plan.rows}, ${plan.turned ? 'turned' : 'upright'}`),
     row('Material used', `${Math.round(used * 100)}%`),
+    ...(plan.joint && plan.count > 1
+      ? [
+          row('Dovetails', plan.tails.length),
+          row('Lay sheets', plan.order.join(' → ')),
+          ...(plan.glueSpans ? [row('Too short to dovetail', `${plan.glueSpans} span${plan.glueSpans === 1 ? '' : 's'}: glue`, false, true)] : []),
+        ]
+      : []),
   );
 }
+
+// the dovetail settings in metres, or why they cannot be used
+function readJoint(t, sheetW, sheetH) {
+  const scale = UNITS[unit];
+  const j = { on: true, t };
+  for (const [k, input] of Object.entries(jointIns)) j[k] = parseFloat(input.value) * (JOINT_LENGTHS.includes(k) ? scale : 1);
+  if (![j.depth, j.neck, j.tip, j.spacing].every((v) => v > 0)) return { error: 'Enter a tail depth, neck, tip and spacing greater than zero.' };
+  if (!(j.taper >= 0 && j.taper < 30)) return { error: 'Enter a taper from 0° up to 30°.' };
+  if (!(j.gap >= 0)) return { error: 'Enter a fit gap of zero or more.' };
+  if (!(j.tip > j.neck)) return { error: 'A dovetail’s tip must be wider than its neck, or it will not lock.' };
+  if (!(j.depth < Math.min(sheetW, sheetH) / 3)) return { error: 'The tails are too deep for the sheet: keep them under a third of its size.' };
+  // the narrowest the tail gets, at the back of its neck
+  const k = (j.tip - j.neck) / (2 * j.depth);
+  if (!(j.neck / 2 - k * j.gap - (j.gap + leanOf(j)) * Math.sqrt(1 + k * k) > 0.001)) return { error: 'The taper and gap leave no neck at the back of the board: widen the neck or ease the taper.' };
+  return { joint: j };
+}
+function setJoint(on) {
+  jointOn = on;
+  jointToggle.setAttribute('aria-checked', String(jointOn));
+  for (const input of Object.values(jointIns)) input.disabled = !jointOn;
+  $('joint-body').classList.toggle('off', !jointOn);
+}
+jointToggle.addEventListener('click', () => {
+  setJoint(!jointOn);
+  update();
+});
 for (const b of document.querySelectorAll('#sheet-presets [data-ft]')) {
   b.addEventListener('click', () => {
     const [w, h] = b.dataset.ft.split('x').map((v) => +v * FT);
@@ -190,6 +239,29 @@ $('dxf-btn').addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${name.replace(/[\\/:*?"<>|]+/g, '-')} backboard sheets (mm).dxf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+// every sheet as a 3D solid, tapered dovetails and all, in STEP: one file a sheet, placed on its stock sheet's
+// corner, and the whole board assembled with each sheet its own body, together in a ZIP
+$('step-btn').addEventListener('click', () => {
+  const plan = lastPlan;
+  if (!plan) return;
+  const name = active?.name || 'Hexagon wall';
+  const safe = name.replace(/[\\/:*?"<>|]+/g, '-');
+  const t = lastLayout.board.t;
+  const pad = (n) => String(n).padStart(String(plan.count).length, '0');
+  const bodiesOf = (c, origin) => c.solids.map((rings, k) => ({ name: `Sheet ${c.n}${c.solids.length > 1 ? ` piece ${k + 1}` : ''}`, rings, t, origin }));
+  const files = {};
+  for (const c of plan.cells) {
+    files[`${safe} sheet ${pad(c.n)}.step`] = strToU8(stepFile(bodiesOf(c, { x: c.x0, z: c.z0 }), { name: `${name} sheet ${c.n}` }));
+  }
+  const all = plan.cells.flatMap((c) => bodiesOf(c, { x: plan.box.x0, z: plan.box.z0 }));
+  files[`${safe} backboard assembled.step`] = strToU8(stepFile(all, { name: `${name} backboard` }));
+  const blob = new Blob([zipSync(files)], { type: 'application/zip' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${safe} backboard 3D (STEP, mm).zip`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
@@ -360,7 +432,9 @@ function update() {
   const rimLoops = outline.map((loop) => offsetLoop(loop, lattice.rho));
   const sheetW = parseFloat(sheetWIn.value) * scale;
   const sheetH = parseFloat(sheetHIn.value) * scale;
-  lastPlan = boardOn ? planSheets(rimLoops, sheetW, sheetH) : null;
+  const { joint, error: jointError } = boardOn && jointOn && sheetW > 0 && sheetH > 0 ? readJoint(t, sheetW, sheetH) : {};
+  lastPlan = boardOn && !jointError ? planSheets(rimLoops, sheetW, sheetH, joint) : null;
+  $('joint-help').textContent = joint ? `The tails lean in ${formatLength(leanOf(joint))} over the ${formatLength(t)} board${joint.gap > 0 && joint.taper > 0 ? `; the gap lets each sheet sit ${formatLength(joint.gap / Math.tan((joint.taper * Math.PI) / 180))} deeper` : ''}.` : '';
   const sheets = page === SHEETS_PAGE && lastPlan ? { plan: lastPlan, loops: rimLoops } : null;
   svg.classList.toggle('labelling', !!labels);
   baseBox = renderWall(svg, { ...lastLayout, excluded: removed, selected: selectedIds, formatLength, picks, labels, sensors, sheets, hexDims: dimsOn && page === 1 });
@@ -395,7 +469,7 @@ function update() {
   $('board-size').textContent = boardOn && rim.length ? `Board ${formatLength(span('x'))} × ${formatLength(span('z'))}` : '';
   renderDims(W, H, hexes);
   renderBom(s, hexes, rim, lastPlan);
-  renderSheets(rim, sheetW, sheetH);
+  renderSheets(rim, sheetW, sheetH, jointError);
   if (page === PLAYBOOK_PAGE) showPlaybook(s, hexes, edges);
 
   if (gridHexes.length === 0) {
@@ -412,9 +486,11 @@ function update() {
 function setUnit(next) {
   if (next === unit) return;
   const factor = UNITS[unit] / UNITS[next];
-  for (const input of [widthIn, heightIn, thicknessIn, raiseIn, sheetWIn, sheetHIn]) {
+  const fine = new Set(JOINT_LENGTHS.map((k) => jointIns[k]));
+  for (const input of [widthIn, heightIn, thicknessIn, raiseIn, sheetWIn, sheetHIn, ...fine]) {
     const v = parseFloat(input.value);
-    if (v > 0) input.value = +(v * factor).toFixed(DECIMALS[next]);
+    // the dovetails are small, so they keep three more places: a 0.2 mm gap stays 0.2 mm
+    if (v > 0) input.value = +(v * factor).toFixed(DECIMALS[next] + (fine.has(input) ? 3 : 0));
   }
   unit = next;
   for (const b of unitButtons) b.setAttribute('aria-pressed', String(b.dataset.unit === next));
@@ -1114,6 +1190,8 @@ function showPlaybook(s, hexes, edges) {
     sensors: sensorPaths(buildSensors(hexes, edges, lattice, allNodes, noSensor), lattice),
     switches: switchSettings(topology),
     sensorsLeftOut: [...noSensor].filter((k) => present.has(k)).length,
+    // the order the backboard's sheets go together, when there is more than one and they are dovetailed
+    sheetOrder: lastPlan?.joint && lastPlan.count > 1 ? lastPlan.order : null,
     counts: s.counts,
     bom: lastBom,
     edits: loadEdits(),
@@ -1162,6 +1240,8 @@ const snapshot = () => ({
   raise: raiseIn.value,
   sheetW: sheetWIn.value,
   sheetH: sheetHIn.value,
+  joint: jointOn,
+  joints: Object.fromEntries(Object.entries(jointIns).map(([k, input]) => [k, input.value])),
   board: boardOn,
   dims: dimsOn,
   excluded: [...excluded],
@@ -1183,6 +1263,9 @@ function restore(c) {
   sheetWIn.value = c.sheetW ?? inUnit(4 * FT);
   sheetHIn.value = c.sheetH ?? inUnit(5 * FT);
   setBoard(c.board !== false);
+  // a design saved before the sheets had dovetails gets them, at the usual sizes
+  for (const [k, input] of Object.entries(jointIns)) input.value = c.joints?.[k] ?? (JOINT_LENGTHS.includes(k) ? inUnit(JOINT_DEFAULTS[k]) : String(JOINT_DEFAULTS[k]));
+  setJoint(c.joint !== false);
   dimsOn = c.dims !== false;
   $('dims-toggle').checked = dimsOn;
   for (const [set, list] of [[excluded, c.excluded], [noSensor, c.noSensor]]) {
@@ -1720,6 +1803,7 @@ async function start() {
   thicknessIn.addEventListener('input', update);
   sheetWIn.addEventListener('input', update);
   sheetHIn.addEventListener('input', update);
+  for (const input of Object.values(jointIns)) input.addEventListener('input', update);
   raiseIn.addEventListener('input', update);
   svg.classList.add('flat');
   const share = new URLSearchParams(location.search).get('s');

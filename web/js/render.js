@@ -294,10 +294,13 @@ export function renderWall(svg, { W, H, hexes, nodes, edges, excluded = [], sele
   }
   parts.push(`<g class="dim">${dimensionSvg(dimension({ x: 0, y: H }, { x: W, y: H }, dy - H, formatLength(W), wallDim))}${dimensionSvg(dimension({ x: 0, y: H }, { x: 0, y: 0 }, dx, formatLength(H), wallDim))}</g>`);
 
-  // the sheets page: the board shaded, and each sheet over it as a dashed box with its number
+  // the sheets page: each sheet's piece of the board, shaded checkerboard so the dovetails between them show, and
+  // each sheet over it as a dashed box with its number
   if (sheets) {
-    const d = sheets.loops.map((l) => `M${l.map((p) => `${fmt(p.x)},${fmt(y(p.z))}`).join(' L')} Z`).join(' ');
-    parts.push(`<path class="board-rim" d="${d}" fill-rule="evenodd"/>`);
+    const path = (loops) => loops.map((l) => `M${l.map((p) => `${fmt(p.x)},${fmt(y(p.z))}`).join(' L')} Z`).join(' ');
+    for (const c of sheets.plan.cells) {
+      parts.push(`<path class="sheet-piece${(c.i + c.j) % 2 ? ' alt' : ''}" d="${path(c.pieces)}" fill-rule="evenodd"/>`);
+    }
     for (const c of sheets.plan.cells) {
       parts.push(`<rect class="sheet-cell" x="${fmt(c.x0)}" y="${fmt(y(c.z1))}" width="${fmt(c.x1 - c.x0)}" height="${fmt(c.z1 - c.z0)}"/>`);
     }

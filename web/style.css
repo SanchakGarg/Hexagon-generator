@@ -814,10 +814,16 @@ details[open] > .card-body { animation: unfold 0.3s cubic-bezier(0.34, 1.56, 0.6
 }
 
 .board-rim { fill: color-mix(in srgb, var(--c-board) 45%, transparent); stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sheet-piece { fill: color-mix(in srgb, var(--c-board) 45%, transparent); stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sheet-piece.alt { fill: color-mix(in srgb, var(--c-board) 70%, transparent); }
 .sheet-cell { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 9 6; vector-effect: non-scaling-stroke; pointer-events: none; }
 .sheet-num { fill: var(--accent); font-family: var(--hand); paint-order: stroke; stroke: var(--page); stroke-width: 4px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .app[data-page="3"] .hex text { opacity: 0.35; }
 #sheet-sum .line.big b { font-size: 1.6rem; }
+#sheet-sum .line.warn b, #sheet-sum .line.warn span { color: var(--accent); }
+.joint-head { margin: 14px 0 6px; }
+#joint-body.off { opacity: 0.45; }
+#joint-body .help { margin: 0 0 8px; }
 .presets { margin-bottom: 10px; }
 .flat .wall { fill: color-mix(in srgb, var(--c-board) 50%, transparent); stroke: var(--ink); }
 
